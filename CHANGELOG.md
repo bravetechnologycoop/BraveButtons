@@ -11,6 +11,10 @@ the code was deployed.
 
 ## [Unreleased]
 
+### Changed
+
+- Upgraded to Node.js 24.22.1.
+
 ## [14.2.3] - 2026-06-09
 
 - Add system health endpoint
