@@ -4,6 +4,8 @@ const dashboard = require('./dashboard')
 const api = require('./api')
 const pa = require('./pa')
 const rak = require('./rak')
+const signalEvents = require('./signalEvents')
+const signalDevices = require('./signalDevices')
 const system = require('./system')
 
 function configureRoutes(app) {
@@ -27,6 +29,8 @@ function configureRoutes(app) {
   app.post('/clients', dashboard.validateNewClient, dashboard.submitNewClient)
   app.post('/login', dashboard.submitLogin)
   app.post('/rak_button_press', rak.validateButtonPress, rak.handleButtonPress)
+  app.post('/api/signal/responses', signalEvents.authorize, signalEvents.handleSignalResponse)
+  app.post('/api/signal/devices', signalEvents.authorize, signalDevices.handleListDevices)
   app.post('/clients/:id', dashboard.validateUpdateClient, dashboard.submitUpdateClient)
   app.post('/gateways', dashboard.validateNewGateway, dashboard.submitNewGateway)
   app.post('/gateways/:id', dashboard.validateUpdateGateway, dashboard.submitUpdateGateway)

@@ -42,7 +42,7 @@ function createSessionFromRow(r, allDevices) {
 }
 
 function createClientFromRow(r) {
-  return new Client(
+  const client = new Client(
     r.id,
     r.display_name,
     r.responder_phone_numbers,
@@ -61,6 +61,8 @@ function createClientFromRow(r) {
     r.status,
     r.first_device_live_at,
   )
+  client.signalEnabled = r.signal_enabled // not part of the shared Client model
+  return client
 }
 
 function createClientExtensionFromRow(r) {
@@ -172,6 +174,53 @@ async function rollbackTransaction(pgClient) {
       helpers.logError(`rollbackTransaction: Error releasing client: ${err}`)
     }
   }
+}
+
+// helpers.runQuery logs errors and returns undefined. These queries throw instead, so that a failure is never mistaken for success.
+async function runSignalQuery(functionName, queryString, queryParams, pgClient) {
+  const results = await helpers.runQuery(functionName, queryString, queryParams, pool, pgClient)
+  if (!results) {
+    throw new Error(`${functionName} failed`)
+  }
+  return results.rows
+}
+
+async function updateClientSignalEnabled(clientId, signalEnabled, pgClient) {
+  await runSignalQuery('updateClientSignalEnabled', 'UPDATE clients SET signal_enabled = $2 WHERE id = $1', [clientId, signalEnabled], pgClient)
+}
+
+async function createSignalOutboxEvent(sessionId, payload, pgClient) {
+  await runSignalQuery('createSignalOutboxEvent', 'INSERT INTO signal_outbox (session_id, payload) VALUES ($1, $2)', [sessionId, payload], pgClient)
+}
+
+// Claims events that are due. Each session's events are claimed one at a time, in order.
+async function claimSignalOutboxEvents() {
+  return runSignalQuery(
+    'claimSignalOutboxEvents',
+    `
+    UPDATE signal_outbox
+    SET attempts = attempts + 1, next_attempt_at = NOW() + make_interval(secs => LEAST(60, 5 * (attempts + 1)))
+    WHERE id IN (
+      SELECT id
+      FROM signal_outbox AS due
+      WHERE next_attempt_at <= NOW()
+      AND NOT EXISTS (SELECT 1 FROM signal_outbox AS earlier WHERE earlier.session_id = due.session_id AND earlier.id < due.id)
+      ORDER BY id
+      LIMIT 50
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING *
+    `,
+    [],
+  )
+}
+
+async function deleteSignalOutboxEvent(id) {
+  await runSignalQuery('deleteSignalOutboxEvent', 'DELETE FROM signal_outbox WHERE id = $1', [id])
+}
+
+async function deleteExpiredSignalOutboxEvents() {
+  return runSignalQuery('deleteExpiredSignalOutboxEvents', `DELETE FROM signal_outbox WHERE created_at < NOW() - INTERVAL '1 hour' RETURNING *`, [])
 }
 
 async function getClients(pgClient) {
@@ -1205,6 +1254,7 @@ async function clearTables(pgClient) {
     return
   }
 
+  await helpers.runQuery('clearSignalOutbox', 'DELETE FROM signal_outbox', [], pool, pgClient)
   await clearGatewaysVitalsCache(pgClient)
   await clearButtonsVitalsCache(pgClient)
   await clearGatewaysVitals(pgClient)
@@ -1836,6 +1886,11 @@ async function getCurrentFirstDeviceLiveAt(clientId, pgClient) {
 
 module.exports = {
   beginTransaction,
+  claimSignalOutboxEvents,
+  createSignalOutboxEvent,
+  deleteExpiredSignalOutboxEvents,
+  deleteSignalOutboxEvent,
+  updateClientSignalEnabled,
   clearButtonsVitals,
   clearButtonsVitalsCache,
   clearClients,

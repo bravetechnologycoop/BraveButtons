@@ -4,6 +4,7 @@ const { t } = require('i18next')
 // In-house dependencies
 const { ALERT_TYPE, helpers, CHATBOT_STATE } = require('brave-alert-lib')
 const db = require('./db/db')
+const signalOutbox = require('./signalOutbox')
 
 const SUBSEQUENT_URGENT_MESSAGE_THRESHOLD = 2 * 60 * 1000
 
@@ -57,9 +58,26 @@ async function handleValidRequest(button) {
       await db.saveSession(currentSession, pgClient)
     }
 
-    await db.commitTransaction(pgClient)
+    const isFirstPress = currentSession.numberOfAlerts === 1
+    const isUrgentUpdate =
+      !isFirstPress &&
+      (currentSession.numberOfAlerts % 5 === 0 ||
+        currentSession.numberOfAlerts === 2 ||
+        currentTime - currentSession.updatedAt >= SUBSEQUENT_URGENT_MESSAGE_THRESHOLD)
 
-    if (currentSession.numberOfAlerts === 1) {
+    if (isFirstPress || isUrgentUpdate) {
+      await signalOutbox.queueAlert(button, currentSession.id, isUrgentUpdate, pgClient)
+    }
+
+    await db.commitTransaction(pgClient)
+    signalOutbox.flush()
+
+    // Clients that only use the app have nobody to text
+    if (button.client.signalEnabled && button.client.responderPhoneNumbers.length === 0) {
+      return
+    }
+
+    if (isFirstPress) {
       const alertInfo = {
         sessionId: currentSession.id,
         toPhoneNumbers: button.client.responderPhoneNumbers,
@@ -80,11 +98,7 @@ async function handleValidRequest(button) {
         fallbackFromPhoneNumber: button.client.fromPhoneNumber,
       }
       await braveAlerter.startAlertSession(alertInfo) // includes a transaction, so must have already committed before this point
-    } else if (
-      currentSession.numberOfAlerts % 5 === 0 ||
-      currentSession.numberOfAlerts === 2 ||
-      currentTime - currentSession.updatedAt >= SUBSEQUENT_URGENT_MESSAGE_THRESHOLD
-    ) {
+    } else if (isUrgentUpdate) {
       braveAlerter.sendAlertSessionUpdate(
         currentSession.id,
         button.client.responderPhoneNumbers,
