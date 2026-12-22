@@ -22,6 +22,7 @@ async function queueAlert(button, sessionId, isUrgent, pgClient) {
       type: 'alert',
       kind: isUrgent ? 'button_urgent' : 'button',
       room: button.displayName,
+      deviceId: button.id,
       outcomes: button.client.incidentCategories,
       sessionId,
       clientId: button.client.id,

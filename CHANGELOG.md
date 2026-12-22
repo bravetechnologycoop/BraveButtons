@@ -14,6 +14,7 @@ the code was deployed.
 ### Added
 
 - Alerts can go to the Brave Signal app, per client. Off by default. Phone numbers are optional for clients that use it.
+- Customers can see their Buttons and hubs in the Brave Signal app.
 
 ### Changed
 

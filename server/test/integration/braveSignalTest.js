@@ -23,12 +23,12 @@ chai.use(sinonChai)
 const expect = chai.expect
 const sandbox = sinon.createSandbox()
 
-function respond(body, secret = helpers.getEnvVar('SIGNAL_SECRET')) {
+function respond(body, secret = helpers.getEnvVar('SIGNAL_SECRET'), path = 'responses') {
   const rawBody = JSON.stringify({ responder: { id: 'maya', name: 'Maya' }, ...body })
   const timestamp = Math.floor(Date.now() / 1000).toString()
   return chai
     .request(server)
-    .post('/api/signal/responses')
+    .post(`/api/signal/${path}`)
     .set('Content-Type', 'application/json')
     .set('X-Signal-Timestamp', timestamp)
     .set('X-Signal-Signature', crypto.createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex'))
@@ -76,14 +76,14 @@ describe('Brave Signal integration', () => {
     this.setUp = async (responderPhoneNumbers, signalEnabled = true) => {
       this.client = await factories.clientDBFactory(db, { responderPhoneNumbers, fallbackPhoneNumbers: responderPhoneNumbers })
       await db.updateClientSignalEnabled(this.client.id, signalEnabled)
-      this.button = await factories.buttonDBFactory(db, { clientId: this.client.id, displayName: 'Room 204', serialNumber: 'eui-204' })
+      this.button = await factories.buttonDBFactory(db, { clientId: this.client.id, displayName: 'Room 204', serialNumber: 'ac-204' })
     }
     this.press = async () => {
       const response = await chai
         .request(server)
         .post('/rak_button_press')
         .set('authorization', helpers.getEnvVar('RAK_API_KEY_PRIMARY'))
-        .send({ devEui: 'eui-204', payload: 'Qw==' })
+        .send({ devEui: 'ac-204', payload: 'Qw==' })
       expect(response).to.have.status(200)
       await signalOutbox.flush()
       await helpers.sleep(50)
@@ -193,6 +193,25 @@ describe('Brave Signal integration', () => {
       expect(this.received.map(event => event.type)).to.deep.equal(['alert', 'responded', 'closed'])
       expect(this.received[2].outcome).to.equal('Overdose')
     })
+  })
+
+  it('should list Buttons and hubs with their status', async () => {
+    process.env.RAK_BUTTONS_VITALS_ALERT_THRESHOLD_TEST = '8100'
+    process.env.GATEWAY_VITALS_ALERT_THRESHOLD_TEST = '900'
+    await this.setUp([])
+    await db.logButtonsVital(this.button.id, 12, 8, -80)
+    await factories.buttonDBFactory(db, { clientId: this.client.id, displayName: 'Room 205', serialNumber: 'ac-205' })
+    await db.createGateway(this.client.id, '4b000000-0000-4000-8000-000000000001', 'Second floor hub', true, true)
+    await db.logGatewaysVital('4b000000-0000-4000-8000-000000000001', new Date(Date.now() - 3600 * 1000))
+
+    const { body } = await respond({ clientId: this.client.id }, undefined, 'devices')
+    expect(body.data.map(({ kind, name, online, battery }) => ({ kind, name, online, battery }))).to.have.deep.members([
+      { kind: 'button', name: 'Room 204', online: true, battery: 12 },
+      { kind: 'button', name: 'Room 205', online: false, battery: null },
+      { kind: 'hub', name: 'Second floor hub', online: false, battery: null },
+    ])
+    await db.updateClientSignalEnabled(this.client.id, false)
+    expect(await respond({ clientId: this.client.id }, undefined, 'devices')).to.have.status(404)
   })
 
   it('should send nothing to the app for a client that does not use it', async () => {
