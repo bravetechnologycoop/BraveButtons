@@ -11,6 +11,8 @@ const db = require('./db/db')
 const vitals = require('./vitals')
 const routes = require('./routes')
 const buttonAlerts = require('./buttonAlerts')
+const signalEvents = require('./signalEvents')
+const signalOutbox = require('./signalOutbox')
 const dashboard = require('./dashboard')
 const i18nextHelpers = require('./i18nextHelpers')
 
@@ -23,7 +25,14 @@ const braveAlerter = new BraveAlerterConfigurator().createBraveAlerter()
 // Start and configure Express App
 const app = express()
 
-app.use(express.json()) // Body Parser Middleware
+// Body Parser Middleware
+app.use(
+  express.json({
+    verify: (req, res, buf) => {
+      req.rawBody = buf
+    },
+  }),
+)
 app.use(express.urlencoded({ extended: true }))
 app.use(cors()) // Cors Middleware (Cross Origin Resource Sharing)
 dashboard.setupDashboardSessions(app)
@@ -37,6 +46,11 @@ app.use(braveAlerter.getRouter())
 vitals.setup(braveAlerter)
 
 buttonAlerts.setup(braveAlerter)
+
+signalEvents.setup(braveAlerter)
+
+// Resend anything Brave Signal hasn't received, including from before a restart
+signalOutbox.startSweeping()
 
 let server
 

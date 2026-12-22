@@ -11,6 +11,10 @@ the code was deployed.
 
 ## [Unreleased]
 
+### Added
+
+- Alerts can go to the Brave Signal app, per client. Off by default. Phone numbers are optional for clients that use it.
+
 ## [14.2.3] - 2026-06-09
 
 - Add system health endpoint

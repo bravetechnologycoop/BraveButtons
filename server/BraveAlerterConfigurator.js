@@ -5,6 +5,7 @@ const { t } = require('i18next')
 // In-house dependencies
 const { BraveAlerter, AlertSession, CHATBOT_STATE, helpers } = require('brave-alert-lib')
 const db = require('./db/db')
+const signalOutbox = require('./signalOutbox')
 
 class BraveAlerterConfigurator {
   createBraveAlerter() {
@@ -108,6 +109,7 @@ class BraveAlerterConfigurator {
               throw new Error('Alert state was RESET; this should not happen for Buttons.')
             }
 
+            await signalOutbox.queueResponse(session, alertSession, pgClient)
             session.chatbotState = alertSession.alertState
           }
 
@@ -126,6 +128,7 @@ class BraveAlerterConfigurator {
       }
 
       await db.commitTransaction(pgClient)
+      signalOutbox.flush()
     } catch (e) {
       try {
         await db.rollbackTransaction(pgClient)

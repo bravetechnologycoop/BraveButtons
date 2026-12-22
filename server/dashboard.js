@@ -546,18 +546,14 @@ async function submitNewClient(req, res) {
 }
 
 const validateUpdateClient = [
-  Validator.body([
-    'displayName',
-    'responderPhoneNumbers',
-    'fallbackPhoneNumbers',
-    'fromPhoneNumber',
-    'incidentCategories',
-    'isDisplayed',
-    'isSendingAlerts',
-    'isSendingVitals',
-    'language',
-    'status',
-  ])
+  Validator.body('displayName').trim().notEmpty(),
+  // Clients that use the Brave Signal app don't need phone numbers
+  Validator.body(['responderPhoneNumbers', 'fallbackPhoneNumbers'])
+    .trim()
+    .if((value, { req }) => req.body.signalEnabled !== 'true')
+    .notEmpty(),
+  Validator.body('signalEnabled').optional().isIn(['true', 'false']),
+  Validator.body(['fromPhoneNumber', 'incidentCategories', 'isDisplayed', 'isSendingAlerts', 'isSendingVitals', 'language', 'status'])
     .trim()
     .notEmpty(),
   Validator.body(['reminderTimeout', 'fallbackTimeout']).trim().isInt({ min: 0 }),
@@ -588,10 +584,8 @@ async function submitUpdateClient(req, res) {
         }
       }
 
-      const newResponderPhoneNumbers =
-        data.responderPhoneNumbers && data.responderPhoneNumbers.trim() !== ''
-          ? data.responderPhoneNumbers.split(',').map(phone => phone.trim())
-          : null
+      const newResponderPhoneNumbers = data.responderPhoneNumbers ? data.responderPhoneNumbers.split(',').map(phone => phone.trim()) : []
+      const newFallbackPhoneNumbers = data.fallbackPhoneNumbers ? data.fallbackPhoneNumbers.split(',').map(phone => phone.trim()) : []
       const newHeartbeatPhoneNumbers =
         data.heartbeatPhoneNumbers !== undefined && data.heartbeatPhoneNumbers.trim() !== ''
           ? data.heartbeatPhoneNumbers.split(',').map(phone => phone.trim())
@@ -613,7 +607,7 @@ async function submitUpdateClient(req, res) {
         data.fromPhoneNumber,
         newResponderPhoneNumbers,
         data.reminderTimeout,
-        data.fallbackPhoneNumbers.split(',').map(phone => phone.trim()),
+        newFallbackPhoneNumbers,
         data.fallbackTimeout,
         newHeartbeatPhoneNumbers,
         data.incidentCategories.split(',').map(category => category.trim()),
@@ -625,6 +619,10 @@ async function submitUpdateClient(req, res) {
         firstDeviceLiveAt,
         req.params.id,
       )
+
+      if (data.signalEnabled !== undefined) {
+        await db.updateClientSignalEnabled(req.params.id, data.signalEnabled === 'true')
+      }
 
       await db.updateClientExtension(
         req.params.id,
