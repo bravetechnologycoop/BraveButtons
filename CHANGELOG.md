@@ -15,6 +15,10 @@ the code was deployed.
 
 - Alerts can go to the Brave Signal app, per client. Off by default. Phone numbers are optional for clients that use it.
 
+### Changed
+
+- Upgraded to Node.js 24.22.1.
+
 ## [14.2.3] - 2026-06-09
 
 - Add system health endpoint
