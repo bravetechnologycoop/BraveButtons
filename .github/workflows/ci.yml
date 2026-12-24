@@ -86,7 +86,7 @@ jobs:
       # runs security audit
       - name: Run security audit
         working-directory: ./server
-        run: npx audit-ci --config ./audit-ci.json
+        run: npx audit-ci@7 --config ./audit-ci.json
 
       # runs linter
       - name: Run linter
