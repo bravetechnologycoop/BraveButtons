@@ -1373,6 +1373,33 @@ async function logGatewaysVital(gatewayId, lastSeenAt, pgClient) {
   return null
 }
 
+// Stretches of the last 7 days, at least minimumSeconds long, during which no heartbeat arrived from any Button
+async function getButtonsFleetSilences(minimumSeconds, pgClient) {
+  try {
+    const results = await helpers.runQuery(
+      'getButtonsFleetSilences',
+      `
+      SELECT silence_start, silence_end
+      FROM (
+        SELECT LAG(created_at) OVER (ORDER BY created_at) AS silence_start, created_at AS silence_end
+        FROM buttons_vitals
+        WHERE created_at > NOW() - INTERVAL '7 days'
+      ) AS heartbeats
+      WHERE silence_end - silence_start >= make_interval(secs => $1)
+      `,
+      [minimumSeconds],
+      pool,
+      pgClient,
+    )
+
+    return results.rows.map(r => ({ start: r.silence_start, end: r.silence_end }))
+  } catch (err) {
+    helpers.logError(`Error running the getButtonsFleetSilences query: ${err.toString()}`)
+  }
+
+  return []
+}
+
 async function getCurrentTime(pgClient) {
   try {
     const results = await helpers.runQuery(
@@ -1860,6 +1887,7 @@ module.exports = {
   getClientWithId,
   getClientWithSessionId,
   getClients,
+  getButtonsFleetSilences,
   getCurrentTime,
   getCurrentTimeForHealthCheck,
   getPoolStats,

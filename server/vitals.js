@@ -8,6 +8,9 @@ const { helpers, twilioHelpers } = require('brave-alert-lib')
 const db = require('./db/db')
 const aws = require('./aws')
 
+// A stretch this long with no heartbeat from any Button at all means we were not listening (server, database or AWS was down)
+const FLEET_SILENCE_SECONDS = 600
+
 let braveAlerter
 
 function setup(braveAlerterObj) {
@@ -19,6 +22,11 @@ function differenceInSeconds(date1, date2) {
   const dateTime1 = DateTime.fromJSDate(date1)
   const dateTime2 = DateTime.fromJSDate(date2)
   return dateTime1.diff(dateTime2, 'seconds').seconds
+}
+
+// Returns how many seconds since lastSeenAt fall inside fleet-wide silences that have since ended
+function secondsNotListening(fleetSilences, lastSeenAt) {
+  return fleetSilences.reduce((total, { start, end }) => total + Math.max(0, differenceInSeconds(end, new Date(Math.max(start, lastSeenAt)))), 0)
 }
 
 function sendNotification(message, toPhoneNumbers, fromPhoneNumber) {
@@ -189,6 +197,9 @@ async function checkButtonHeartbeat() {
 
     const buttonsVitals = await db.getRecentButtonsVitals()
 
+    // Looked up only if a Button looks disconnected
+    let fleetSilences
+
     for (const buttonsVital of buttonsVitals) {
       const button = buttonsVital.device
       const client = button.client
@@ -199,6 +210,14 @@ async function checkButtonHeartbeat() {
         const buttonThresholdExceeded = buttonDelay > THRESHOLD
         if (buttonThresholdExceeded) {
           if (button.sentVitalsAlertAt === null) {
+            // Time when we could not hear any Button doesn't count, so after our own outage each Button gets its normal time to check in
+            if (fleetSilences === undefined) {
+              fleetSilences = await db.getButtonsFleetSilences(FLEET_SILENCE_SECONDS)
+            }
+            if (buttonDelay - secondsNotListening(fleetSilences, buttonsVital.createdAt) <= THRESHOLD) {
+              continue
+            }
+
             const logMessage = `Disconnection: ${client.displayName} ${button.displayName} Button delay is ${buttonDelay} seconds.`
             helpers.logSentry(logMessage)
 

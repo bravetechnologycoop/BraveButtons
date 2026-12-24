@@ -11,6 +11,8 @@ the code was deployed.
 
 ## [Unreleased]
 
+- Button disconnection messages no longer count time when no heartbeat arrived from any Button, so Buttons are not reported disconnected just after our own outage.
+
 ## [14.2.3] - 2026-06-09
 
 - Add system health endpoint
