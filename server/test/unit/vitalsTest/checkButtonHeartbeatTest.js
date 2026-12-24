@@ -39,6 +39,7 @@ describe('vitals.js unit tests: checkButtonHeartbeat', () => {
 
     sandbox.stub(db, 'getCurrentTime').returns(currentDBDate)
     sandbox.stub(db, 'updateDevicesSentVitalsAlerts')
+    this.getButtonsFleetSilencesStub = sandbox.stub(db, 'getButtonsFleetSilences').resolves([])
     sandbox.stub(helpers, 'logSentry')
     sandbox.spy(helpers, 'logError')
     sandbox.spy(helpers, 'log')
@@ -107,6 +108,39 @@ describe('vitals.js unit tests: checkButtonHeartbeat', () => {
       it('should only log to Sentry once', async () => {
         await vitals.checkButtonHeartbeat()
         expect(helpers.logSentry).to.be.calledOnce
+      })
+    })
+
+    describe('after a time when no heartbeats arrived from any Button', () => {
+      const lastSeenAt = subtractSeconds(currentDBDate, heartbeatThreshold * 4)
+
+      beforeEach(() => {
+        this.button = factories.buttonFactory({ sentVitalsAlertAt: null, isSendingVitals: true, client: this.client })
+        sandbox.stub(db, 'getButtons').returns([this.button])
+        this.buttonsVital = buttonsVitalFactory({ createdAt: lastSeenAt, device: this.button })
+        sandbox.stub(db, 'getRecentButtonsVitals').returns([this.buttonsVital])
+      })
+
+      it('should not report a Button that has not yet had the threshold time to check in while we were listening', async () => {
+        this.getButtonsFleetSilencesStub.resolves([{ start: lastSeenAt, end: subtractSeconds(currentDBDate, heartbeatThreshold) }])
+        await vitals.checkButtonHeartbeat()
+        expect(db.updateDevicesSentVitalsAlerts).to.not.be.called
+        expect(helpers.logSentry).to.not.be.called
+      })
+
+      it('should report it once it has been quiet for longer than the threshold while we were listening', async () => {
+        this.getButtonsFleetSilencesStub.resolves([{ start: lastSeenAt, end: subtractSeconds(currentDBDate, heartbeatThreshold + 1) }])
+        await vitals.checkButtonHeartbeat()
+        expect(db.updateDevicesSentVitalsAlerts).to.be.calledWithExactly(this.button.id, true)
+      })
+
+      it('should ignore silences, or the part of one, from before the Button was last heard', async () => {
+        this.getButtonsFleetSilencesStub.resolves([
+          { start: subtractSeconds(lastSeenAt, 90000), end: subtractSeconds(lastSeenAt, 80000) },
+          { start: subtractSeconds(lastSeenAt, 7200), end: subtractSeconds(lastSeenAt, -60) },
+        ])
+        await vitals.checkButtonHeartbeat()
+        expect(db.updateDevicesSentVitalsAlerts).to.be.calledWithExactly(this.button.id, true)
       })
     })
 
